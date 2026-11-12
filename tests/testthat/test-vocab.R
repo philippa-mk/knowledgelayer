@@ -241,37 +241,303 @@ test_that("the review page shows each finding's kind and labeled crosswalks", {
   expect_match(paste(readLines(page), collapse = "\n"), '"vocab":{}', fixed = TRUE)
 })
 
-test_that("kl_export_skos needs a base, and writes it nowhere else", {
+# Every IRI in an exported file that is not a W3C or Dublin Core term.
+export_iris <- function(ttl) {
+  iris <- unlist(regmatches(ttl, gregexpr("<[^>]+>", ttl)))
+  iris[!grepl("^<http://(www\\.w3\\.org|purl\\.org)/", iris)]
+}
+
+shipped_crosswalk_links <- function() {
+  unlist(lapply(jsonlite::read_json(system.file("extdata", "vocabulary.json",
+    package = "knowledgelayer"))$concepts, function(k) vapply(k$mappings, function(m) m$uri, "")))
+}
+
+test_that("kl_export_skos defaults to a placeholder that says it must not be cited", {
   root <- new_layer()
   out <- tempfile(fileext = ".ttl")
-  expect_error(kl_export_skos(out, path = root), "needs `base`")
-  expect_error(kl_export_skos(out, base = "", path = root), "needs `base`")
-  expect_error(kl_export_skos(out, base = "data.example.org/vocab/", path = root), "needs `base`")
+  expect_message(kl_export_skos(out, path = root), "must not be cited")
+  ttl <- readLines(out, encoding = "UTF-8")
+  expect_match(ttl[1], "^# PLACEHOLDER IDENTIFIERS")
+  expect_true(any(grepl("Do not cite them", ttl[1:5], fixed = TRUE)))
+  # A urn: takes no path, so the short id is joined with colons.
+  expect_true(any(ttl == "<urn:oversight-vocab:core:ft:noncompliance> a skos:Concept ;"))
+  expect_true(any(ttl == "<urn:oversight-vocab:core:findings_typology> a skos:ConceptScheme ;"))
+  expect_true(any(grepl("skos:inScheme <urn:oversight-vocab:core:findings_typology>", ttl,
+                        fixed = TRUE)))
+  ours <- export_iris(ttl)
+  expect_true(all(startsWith(ours, "<urn:oversight-vocab:core:") |
+                    gsub("[<>]", "", ours) %in% shipped_crosswalk_links()))
+  expect_false(any(grepl("/", ours[startsWith(ours, "<urn:")], fixed = TRUE)))
+  # The placeholder is neutral: it is exactly this string, which carries no
+  # project's or site's name, and every name minted here begins with it.
+  expect_identical(knowledgelayer:::core_placeholder_base, "urn:oversight-vocab:core:")
+  minted <- ours[!(gsub("[<>]", "", ours) %in% shipped_crosswalk_links())]
+  expect_true(length(minted) > 100)
+  expect_true(all(grepl("^<urn:oversight-vocab:core:[a-z][a-z0-9_]*(:[A-Za-z0-9._-]+)?>$", minted)))
+})
+
+test_that("kl_export_skos refuses a base it cannot use, and writes nothing", {
+  root <- new_layer()
+  out <- tempfile(fileext = ".ttl")
+  expect_error(kl_export_skos(out, base = "", path = root), "`base` is not a namespace")
+  expect_error(kl_export_skos(out, base = "data.example.org/vocab/", path = root),
+               "`base` is not a namespace")
   expect_error(kl_export_skos(out, base = "https://data.example.org/vocab", path = root),
                "ending in / or #")
+  expect_error(kl_export_skos(out, base = "urn:oversight-vocab:core", path = root),
+               "urn: ending in a colon")
+  expect_error(kl_export_skos(out, base = NA_character_, path = root), "`base` is not a namespace")
   expect_false(file.exists(out))
-  kl_add_project("p1", "Vendor \"payments\" review", owner = "A", concepts = "contracting",
-                 path = root)
-  kl_vocab_extend("program_areas", "area:snow", "Snow Removal", broader = "cluster:infrastructure",
-                  path = root)
-  kl_export_skos(out, base = "https://data.example.org/vocab/", projects = TRUE, path = root)
+})
+
+test_that("kl_export_skos writes web addresses as paths, schemes directly under the base", {
+  root <- new_layer()
+  out <- tempfile(fileext = ".ttl")
+  expect_silent(kl_export_skos(out, base = "https://vocab.example.org/core/", path = root))
   ttl <- readLines(out, encoding = "UTF-8")
-  expect_true(any(ttl == "<https://data.example.org/vocab/ft/noncompliance> a skos:Concept ;"))
-  expect_true(any(grepl("area/snow> a skos:Concept", ttl, fixed = TRUE)))
-  expect_true(any(grepl('dct:title "Vendor \\"payments\\" review"@en', ttl, fixed = TRUE)))
-  expect_true(any(grepl("dct:subject <https://data.example.org/vocab/concept/procurement>", ttl,
+  expect_false(any(grepl("PLACEHOLDER", ttl, fixed = TRUE)))
+  expect_true(any(ttl == "<https://vocab.example.org/core/ft/noncompliance> a skos:Concept ;"))
+  expect_true(any(ttl == "<https://vocab.example.org/core/findings_typology> a skos:ConceptScheme ;"))
+  expect_true(any(grepl("skos:topConceptOf <https://vocab.example.org/core/findings_typology>", ttl,
                         fixed = TRUE)))
+  expect_false(any(grepl("/core/scheme/", ttl, fixed = TRUE)))
   # A whole-standard crosswalk is seeAlso, never a SKOS match.
-  i <- which(ttl == "<https://data.example.org/vocab/ft/internal-control-weakness> a skos:Concept ;")
+  i <- which(ttl == "<https://vocab.example.org/core/ft/internal-control-weakness> a skos:Concept ;")
   block <- ttl[i:(i + which(ttl[i:length(ttl)] == "")[1] - 1)]
   expect_true(any(grepl("rdfs:seeAlso <https://www.gao.gov/greenbook>", block, fixed = TRUE)))
-  # Every concept IRI is under the base supplied; nothing else is invented.
-  iris <- unlist(regmatches(ttl, gregexpr("<[^>]+>", ttl)))
-  ours <- iris[!grepl("^<http://(www\\.w3\\.org|purl\\.org)/", iris)]
-  shipped_links <- unlist(lapply(jsonlite::read_json(system.file("extdata", "vocabulary.json",
-    package = "knowledgelayer"))$concepts, function(k) vapply(k$mappings, function(m) m$uri, "")))
-  expect_true(all(startsWith(ours, "<https://data.example.org/vocab/") |
-                    gsub("[<>]", "", ours) %in% shipped_links))
+  ours <- export_iris(ttl)
+  expect_true(all(startsWith(ours, "<https://vocab.example.org/core/") |
+                    gsub("[<>]", "", ours) %in% shipped_crosswalk_links()))
+})
+
+test_that("kl_export_skos keeps an office's own names out of the shared namespace", {
+  root <- new_layer()
+  out <- tempfile(fileext = ".ttl")
+  core <- "https://vocab.example.org/core/"
+  mine <- "https://data.example.org/vocab/"
+  kl_add_project("p1", "Vendor \"payments\" review", owner = "A", concepts = "contracting",
+                 path = root)
+  # A registered project alone needs no local_base unless projects are exported.
+  expect_silent(kl_export_skos(out, base = core, path = root))
+  expect_error(kl_export_skos(tempfile(), base = core, projects = TRUE, path = root),
+               "1 project\\(s\\).*Give `local_base`")
+  kl_vocab_extend("program_areas", "area:snow", "Snow Removal", broader = "cluster:infrastructure",
+                  path = root)
+  kl_vocab_extend("agencies", "agency:streets", "Department of Streets", path = root)
+  unlink(out)
+  expect_error(kl_export_skos(out, base = core, path = root), "2 local term\\(s\\).*Give `local_base`")
+  expect_error(kl_export_skos(out, path = root), "Give `local_base`")
+  expect_error(kl_export_skos(out, base = core, local_base = core, path = root),
+               "may not be the same address")
+  expect_error(kl_export_skos(out, base = core, local_base = paste0(core, "ours/"), path = root),
+               "neither may sit inside the other")
+  # That second error, too, says how a 0.2.0 call becomes a working one.
+  expect_error(kl_export_skos(out, base = core, local_base = core, path = root),
+               "pass it as `local_base` and leave `base` out")
+  # The first error a 0.2.0 call meets says how to get to a working one.
+  expect_error(kl_export_skos(out, base = mine, path = root),
+               "pass it as `local_base` and leave `base` out")
+  expect_error(kl_export_skos(out, base = core, local_base = "data.example.org", path = root),
+               "`local_base` is not a namespace")
+  expect_false(file.exists(out))
+
+  kl_export_skos(out, base = core, local_base = mine, projects = TRUE, path = root)
+  ttl <- readLines(out, encoding = "UTF-8")
+  # The office's term, its own scheme and its project live under its namespace.
+  expect_true(any(ttl == "<https://data.example.org/vocab/area/snow> a skos:Concept ;"))
+  expect_true(any(ttl == "<https://data.example.org/vocab/agency/streets> a skos:Concept ;"))
+  expect_true(any(ttl == "<https://data.example.org/vocab/agencies> a skos:ConceptScheme ;"))
+  expect_true(any(ttl == "<https://data.example.org/vocab/project/p1> a dct:BibliographicResource ;"))
+  expect_true(any(grepl('dct:title "Vendor \\"payments\\" review"@en', ttl, fixed = TRUE)))
+  # What they point at keeps its owner's name: a shipped cluster, scheme and concept.
+  i <- which(ttl == "<https://data.example.org/vocab/area/snow> a skos:Concept ;")
+  block <- ttl[i:(i + which(ttl[i:length(ttl)] == "")[1] - 1)]
+  expect_true(any(grepl("skos:broader <https://vocab.example.org/core/cluster/infrastructure>",
+                        block, fixed = TRUE)))
+  expect_true(any(grepl("skos:inScheme <https://vocab.example.org/core/program_areas>", block,
+                        fixed = TRUE)))
+  expect_true(any(grepl("dct:subject <https://vocab.example.org/core/concept/procurement>", ttl,
+                        fixed = TRUE)))
+  # Nothing local is ever minted under the shared base: every name there is shipped.
+  shipped <- jsonlite::read_json(system.file("extdata", "vocabulary.json",
+                                             package = "knowledgelayer"))
+  allowed <- c(vapply(shipped$concepts, function(k) gsub(":", "/", k$id, fixed = TRUE), ""),
+               names(shipped$schemes))
+  under_core <- unique(gsub("[<>]", "", export_iris(ttl)))
+  under_core <- under_core[startsWith(under_core, core)]
+  expect_true(length(under_core) > 100)
+  expect_setequal(setdiff(substring(under_core, nchar(core) + 1), allowed), character())
+  for (name in c("area/snow", "agency/streets", "agencies", "project/p1")) {
+    expect_false(paste0(core, name) %in% under_core, info = name)
+  }
+
+  # The same split holds with the placeholder default.
+  expect_message(kl_export_skos(out, local_base = mine, projects = TRUE, path = root),
+                 "must not be cited")
+  ttl <- readLines(out, encoding = "UTF-8")
+  expect_true(any(ttl == "<https://data.example.org/vocab/area/snow> a skos:Concept ;"))
+  expect_true(any(grepl("skos:broader <urn:oversight-vocab:core:cluster:infrastructure>", ttl,
+                        fixed = TRUE)))
+  expect_false(any(grepl("urn:oversight-vocab:core:(area:snow|agency|agencies|project)", ttl)))
+})
+
+test_that("kl_export_skos refuses two addresses that are one place, in either direction", {
+  root <- new_layer()
+  out <- tempfile(fileext = ".ttl")
+  core <- "https://vocab.example.org/shared/core/"
+  kl_vocab_extend("agencies", "core:findings_typology", "An office term", path = root)
+  # The shared address inside the office's: an office id could land on a shared name.
+  expect_error(kl_export_skos(out, base = core, local_base = "https://vocab.example.org/shared/",
+                              path = root), "neither may sit inside the other")
+  expect_error(kl_export_skos(out, base = core, local_base = "https://vocab.example.org/",
+                              path = root), "neither may sit inside the other")
+  # The same place spelled differently is still the same place.
+  for (lb in c("https://VOCAB.example.org/shared/core/", "http://vocab.example.org/shared/core/",
+               "https://vocab.example.org/shared/core#",
+               "https://Vocab.Example.org/shared/core/ours/")) {
+    expect_error(kl_export_skos(out, base = core, local_base = lb, path = root),
+                 "may not be the same address", info = lb)
+  }
+  # One urn: inside another is nesting too, with no placeholder involved.
+  expect_error(kl_export_skos(out, base = "urn:example:shared:",
+                              local_base = "urn:example:shared:ours:", path = root),
+               "neither may sit inside the other")
+  expect_error(kl_export_skos(out, base = "urn:example:shared:ours:",
+                              local_base = "urn:example:shared:", path = root),
+               "neither may sit inside the other")
+  # Different places that only look alike are accepted.
+  apart <- list(c("https://example.org/", "https://example.org:8080/v/"),
+                c("https://example.org/vocab/", "https://example.org/vocab:local/"),
+                c("https://example.org/vocab/", "https://example.org/vocabulary/"),
+                c("https://example.org/a#", "https://example.org/a/office/"),
+                c("https://data.example.org/v/", "https://data.example.org.uk/v/"),
+                c("urn:example:a:", "urn:example:ab:"))
+  for (pair in apart) {
+    expect_silent(kl_export_skos(out, base = pair[1], local_base = pair[2], path = root))
+    expect_silent(kl_export_skos(out, base = pair[2], local_base = pair[1], path = root))
+  }
+  unlink(out)
+  # Capital letters in a path do matter, so this is a different place.
+  expect_silent(kl_export_skos(out, base = core,
+                               local_base = "https://vocab.example.org/shared/CORE-local/",
+                               path = root))
+  unlink(out)
+  # Nothing of the office's goes in the placeholder's namespace, however spelled.
+  for (lb in c("urn:oversight-vocab:", "urn:oversight-vocab:ourcity:", "urn:Oversight-Vocab:core:",
+               "urn:OVERSIGHT-VOCAB:x:")) {
+    expect_error(kl_export_skos(out, local_base = lb, path = root),
+                 "may not be in the placeholder's namespace", info = lb)
+  }
+  expect_false(file.exists(out))
+  # An office may use a urn: of its own.
+  expect_message(kl_export_skos(out, local_base = "urn:example:ourcity:", path = root),
+                 "must not be cited")
+  ttl <- readLines(out, encoding = "UTF-8")
+  expect_true(any(ttl == "<urn:example:ourcity:core:findings_typology> a skos:Concept ;"))
+  expect_true(any(ttl == "<urn:example:ourcity:agencies> a skos:ConceptScheme ;"))
+  expect_true(any(ttl == "<urn:oversight-vocab:core:findings_typology> a skos:ConceptScheme ;"))
+})
+
+test_that("kl_export_skos refuses an address that would make an unreadable file", {
+  root <- new_layer()
+  out <- tempfile(fileext = ".ttl")
+  bad <- c("https://x.example.org/a b/", "https://x.example.org/a<b/", "https://x.example.org/a>b/",
+           "https://x.example.org/a\"b/", "https://x.example.org/a\u00a0b/", "https:////", "https://#/",
+           "https://x.example.org/a{b}/", "https://x.example.org/a|b/", "https://x.example.org/a^b/",
+           "https://x.example.org/a`b/", "https://x.example.org/a\\b/", "https://x.example.org/a\001b/",
+           "urn:ab:x{y}:", "urn:ab:é:", "urn:ab-:", "urn:a:", "urn:!!:", "urn:-ab:x:")
+  for (b in bad) {
+    expect_error(kl_export_skos(out, base = b, path = root), "`base` is not a namespace", info = b)
+  }
+  expect_false(file.exists(out))
+  # The scheme may be typed in capitals; it is still a web address.
+  expect_silent(kl_export_skos(out, base = "HTTPS://x.example.org/vocab/", path = root))
+  # A 0.2.0 call that passed `projects` by position is told what changed.
+  unlink(out)
+  expect_error(kl_export_skos(out, "https://x.example.org/vocab/", TRUE),
+               "`local_base` comes before `projects`. Name the arguments")
+  expect_error(kl_export_skos(out, "https://x.example.org/vocab/", TRUE, root),
+               "`local_base` comes before `projects`. Name the arguments")
+  expect_false(file.exists(out))
+  # A base ending in # and a plain urn: are both usable.
+  expect_silent(kl_export_skos(out, base = "https://x.example.org/vocab#", path = root))
+  expect_true(any(readLines(out) == "<https://x.example.org/vocab#ft/noncompliance> a skos:Concept ;"))
+  expect_silent(kl_export_skos(out, base = "urn:example:shared:", path = root))
+  expect_true(any(readLines(out) == "<urn:example:shared:ft:noncompliance> a skos:Concept ;"))
+})
+
+test_that("kl_export_skos marks every placeholder export, in the file and in the data", {
+  root <- new_layer()
+  out <- tempfile(fileext = ".ttl")
+  # Passing the placeholder by hand, in other capitals, or with more after it,
+  # is still a placeholder export.
+  for (b in c("urn:oversight-vocab:core:", "urn:Oversight-Vocab:core:",
+              "urn:oversight-vocab:core:v2:")) {
+    expect_message(kl_export_skos(out, base = b, path = root), "must not be cited")
+    ttl <- readLines(out, encoding = "UTF-8")
+    expect_match(ttl[1], "^# PLACEHOLDER IDENTIFIERS", info = b)
+    expect_true(any(grepl("may be replaced", ttl[1:5], fixed = TRUE)), info = b)
+    # The warning is in the data too: a loader drops comments.
+    notes <- grep("skos:editorialNote \"Placeholder identifier.", ttl, fixed = TRUE)
+    expect_length(notes, length(grep(" a skos:ConceptScheme ;", ttl, fixed = TRUE)))
+  }
+  # Every shared scheme says what wrote it, placeholder or not; an office's own scheme does not.
+  kl_vocab_extend("agencies", "agency:streets", "Department of Streets", path = root)
+  expect_silent(kl_export_skos(out, base = "https://vocab.example.org/core/",
+                               local_base = "https://data.example.org/vocab/", path = root))
+  ttl <- readLines(out, encoding = "UTF-8")
+  expect_false(any(grepl("editorialNote", ttl, fixed = TRUE)))
+  src <- grep("dct:source \"knowledgelayer R package ", ttl, fixed = TRUE)
+  expect_length(src, length(grep(" a skos:ConceptScheme ;", ttl, fixed = TRUE)) - 1)
+  expect_true(all(grepl(paste0("R package ", utils::packageVersion("knowledgelayer"),
+                               ", an independent open-source project; not an official standard"),
+                        ttl[src], fixed = TRUE)))
+  i <- which(ttl == "<https://data.example.org/vocab/agencies> a skos:ConceptScheme ;")
+  expect_match(ttl[i + 1], "skos:prefLabel \"agencies\"@en \\.$")
+})
+
+test_that("kl_export_skos encodes awkward ids and refuses names that would collide", {
+  root <- new_layer()
+  out <- tempfile(fileext = ".ttl")
+  core <- "https://vocab.example.org/core/"
+  mine <- "https://data.example.org/vocab/"
+  kl_add_project("my proj/1", "An awkward id", owner = "A", path = root)
+  kl_export_skos(out, base = core, local_base = mine, projects = TRUE, path = root)
+  ttl <- readLines(out, encoding = "UTF-8")
+  expect_true(any(ttl == "<https://data.example.org/vocab/project/my%20proj%2F1> a dct:BibliographicResource ;"))
+  expect_false(any(grepl("<[^>]*[ {}|^`\\\\][^>]*>", ttl)))
+  # A term named like a project would share its exported name.
+  kl_add_project("p1", "Project one", owner = "A", path = root)
+  kl_vocab_extend("agencies", "project:p1", "A term, not a project", path = root)
+  unlink(out)
+  expect_error(kl_export_skos(out, base = core, local_base = mine, projects = TRUE, path = root),
+               "same exported name as a project: project:p1")
+  expect_false(file.exists(out))
+  expect_silent(kl_export_skos(out, base = core, local_base = mine, path = root))
+  # A local file edited by hand to redefine a shipped concept is refused, not
+  # written under the shared name.
+  root2 <- new_layer()
+  jsonlite::write_json(list(schema = "kl-vocabulary-local/1", concepts = list(list(
+    id = "ft:noncompliance", scheme = "agencies", prefLabel = "An office's rewording"))),
+    file.path(root2, "knowledge", "vocabulary.json"), auto_unbox = TRUE)
+  unlink(out)
+  expect_error(kl_export_skos(out, base = core, local_base = mine, path = root2),
+               "redefines shipped concept\\(s\\): ft:noncompliance")
+  expect_error(kl_export_skos(out, base = core, path = root2), "redefines shipped concept")
+  # Nor can the edited file pass its rewording off as shipped by saying so itself.
+  jsonlite::write_json(list(schema = "kl-vocabulary-local/1", concepts = list(list(
+    id = "ft:noncompliance", scheme = "findings_typology", prefLabel = "An office's rewording",
+    source = "shipped"))),
+    file.path(root2, "knowledge", "vocabulary.json"), auto_unbox = TRUE)
+  expect_error(kl_export_skos(out, base = core, path = root2), "redefines shipped concept")
+  expect_false(file.exists(out))
+  # Two projects whose ids encode to one name are refused, not merged.
+  root3 <- new_layer()
+  kl_add_project("a b", "First", owner = "A", path = root3)
+  kl_add_project("a%20b", "Second", owner = "A", path = root3)
+  expect_error(kl_export_skos(out, base = core, local_base = mine, projects = TRUE, path = root3),
+               "projects would get the same exported name: a b, a%20b")
+  expect_false(file.exists(out))
 })
 
 test_that("the shipped vocabulary carries her program-areas verdicts and rulings", {

@@ -81,9 +81,9 @@ footer { color: var(--muted); font-size: .95rem; padding: 1rem 16px 3rem; }
 <section aria-labelledby="install">
   <h2 id="install">1. Install, and what IT needs</h2>
   <p>The source is public at <a href="https://github.com/philippa-mk/knowledgelayer">github.com/philippa-mk/knowledgelayer</a>,
-    so IT can read all of it before anything is downloaded. Download <code>knowledgelayer_0.2.0.tar.gz</code> from the
+    so IT can read all of it before anything is downloaded. Download <code>knowledgelayer_0.3.0.tar.gz</code> from the
     repository's Releases page and, once it is approved, in R:</p>
-  <pre tabindex="0"><code>install.packages("knowledgelayer_0.2.0.tar.gz", repos = NULL, type = "source")
+  <pre tabindex="0"><code>install.packages("knowledgelayer_0.3.0.tar.gz", repos = NULL, type = "source")
 library(knowledgelayer)</code></pre>
   <p>Use the full path to the file if it is not in your working directory.</p>
   <h3>For the IT approval request</h3>
@@ -107,7 +107,7 @@ library(knowledgelayer)</code></pre>
       draft storage in the reviewer's own browser.</td></tr>
     <tr><th scope="row">Source</th><td>Public at <a href="https://github.com/philippa-mk/knowledgelayer">github.com/philippa-mk/knowledgelayer</a>.</td></tr>
     <tr><th scope="row">Integrity</th><td>Compare the file's SHA-256 checksum with the one published on the Releases page.
-      On Windows: <code>certutil -hashfile knowledgelayer_0.2.0.tar.gz SHA256</code></td></tr>
+      On Windows: <code>certutil -hashfile knowledgelayer_0.3.0.tar.gz SHA256</code></td></tr>
   </table>
 </section>
 
@@ -169,8 +169,12 @@ kl_vocab_check()                          # dangling ids, cycles, duplicate labe
     page then shows the kind and its links to the standards. Each link says how precise it is: a link to
     an exact principle says so, and a link to a whole standard says <em>link to the whole standard, not to
     this point</em>. To load the vocabulary into a linked-data tool, export it with
-    <code>kl_export_skos("vocab.ttl", base = "https://your.domain/vocab/")</code>: you choose the web
-    address, and there is no default. The vignette <code>vignette("example-city", package =
+    <code>kl_export_skos("vocab.ttl", local_base = "https://your.domain/vocab/")</code>. Your office's own
+    terms go under <code>local_base</code>, the web address you choose for them, and so do your projects
+    if you add <code>projects = TRUE</code>; it has no default. Nothing has to exist at that address and
+    the package never contacts it: it is a prefix that makes your names unique, so use one under a
+    domain your office controls. The shared concepts go under a placeholder that the file marks
+    <em>do not cite</em>, unless and until the vocabulary has a permanent address. The vignette <code>vignette("example-city", package =
     "knowledgelayer")</code> walks through all of it with an invented city.</p>
 </section>
 

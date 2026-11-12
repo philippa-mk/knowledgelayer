@@ -4,13 +4,24 @@
 \alias{kl_export_skos}
 \title{Export the vocabulary as SKOS (Turtle)}
 \usage{
-kl_export_skos(file, base, projects = FALSE, path = kl_path())
+kl_export_skos(
+  file,
+  base = NULL,
+  local_base = NULL,
+  projects = FALSE,
+  path = kl_path()
+)
 }
 \arguments{
 \item{file}{Where to write the `.ttl` file.}
 
-\item{base}{The namespace for concept IRIs: an `http` or `https` address
-ending in `/` or `#`. Required.}
+\item{base}{The namespace for the shipped concepts and schemes: an `http`
+or `https` address ending in `/` or `#`, or a `urn:` ending in `:`.
+Defaults to the placeholder `urn:oversight-vocab:core:`.}
+
+\item{local_base}{The office's own namespace, in the same form, for local
+terms, local schemes and projects. Required when the export includes
+any; no default.}
 
 \item{projects}{Also export registered projects and their tags.}
 
@@ -20,17 +31,52 @@ ending in `/` or `#`. Required.}
 The file path, invisibly.
 }
 \description{
-Writes the shipped vocabulary and the office's local terms as a SKOS
-concept scheme in Turtle, for loading into any linked-data tool.
+Writes the shipped vocabulary and the office's local terms as SKOS
+concept schemes in Turtle, for loading into any linked-data tool.
 Optionally, projects are included as resources with `dct:subject`
 pointing at the concepts they are tagged with.
 }
 \details{
-The package bakes in no web address for its concepts: the short ids are
-the stable identifiers. So `base` is required and has no default:
-whoever exports chooses the namespace, e.g.
-`"https://data.example.org/vocab/"`. A concept `ft:noncompliance` becomes
-`<base>ft/noncompliance`.
+There are two namespaces, because there are two owners.
+
+`base` is for the shipped vocabulary only: its concepts and its schemes.
+A concept `ft:noncompliance` becomes `<base>ft/noncompliance`, and the
+findings typology itself becomes `<base>findings_typology`. The shipped
+vocabulary has no permanent web address yet, so `base` defaults to a
+placeholder, `urn:oversight-vocab:core:`, under which the same concept is
+`urn:oversight-vocab:core:ft:noncompliance`. \strong{Placeholder
+identifiers name nothing on the web and must not be cited}: the file says
+so in its first lines and in a note on each shared scheme, and a message
+says so on export. The short ids remain the stable identifiers, and tags
+store only those, so nothing tagged changes if a permanent base later
+replaces the placeholder.
+
+`local_base` is for everything that is the office's own: terms added
+with [kl_vocab_extend()] or [kl_vocab_import()], schemes the office
+created, and exported projects. It is required whenever the export
+includes any of those, and it has no default, because only the office
+can say where its own names live. Nothing has to exist at that address,
+and the package never contacts it: it is a prefix that makes the office's
+names unique. Use an address under a domain the office controls, so that
+nobody else's names can collide with them.
+
+The export is refused when `local_base` and `base` are the same address
+or one sits inside the other, compared without regard to `http` or
+`https`, capital letters in the host name, or a closing `/` or `#`. A
+`local_base` in the placeholder's own `urn:` namespace is refused too.
+Other spellings of one address (a port number, encoded characters) are
+not detected.
+
+A shared concept lists the office's terms placed beneath it
+(`skos:narrower`), so the hierarchy can be followed from the top. Those
+links point at the office's names; the shared concept's own name does
+not change. In the same way, an office's term placed in a shared scheme,
+such as its own program area, is a member of that scheme
+(`skos:inScheme`) while keeping its name under the office's address.
+
+Each shared scheme carries a `dct:source` line saying which version of
+this package wrote it, and that the vocabulary is an independent
+open-source project, not an official standard.
 
 A crosswalk to an exact item, principle or section is written as a SKOS
 mapping (`skos:closeMatch` and so on). A crosswalk to a whole standard or

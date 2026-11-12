@@ -1,7 +1,7 @@
 Package: knowledgelayer
 Type: Package
 Title: A Knowledge Layer and Decision Record for Oversight Analytics
-Version: 0.2.0
+Version: 0.3.0
 Authors@R: person("Philippa", "Hawker", email = "hello@philippa.page",
     role = c("aut", "cre"))
 Description: Plain-file tools that sit beside a reproducible analytical
