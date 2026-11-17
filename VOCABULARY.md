@@ -150,19 +150,26 @@ claimed more precision than their link has were corrected:
 | `concept:fleet-management` | gao.gov/products/gao-14-704g | The 2014 Green Book, marked superseded by GAO-25-107721 | Dropped |
 | 12 program areas and concepts with NAICS 2022 links | census.gov/naics | The site returned 403 to the check | Dropped, not confirmed |
 
-## Identifiers: short ids, and no web address
+## Identifiers: short ids, and a placeholder until there is a web address
 
 Concepts are identified by short ids such as `ft:fraud-misappropriation`.
 **The short ids are the stable identifiers.** Tags store them, never a URI.
 
-No base URI is built in anywhere: no hosting path, no domain. A concept is
-given a web address only when someone exports it, with
-`kl_export_skos(file, base)`, and `base` is required, with no default.
-Whoever exports chooses the namespace. If the vocabulary is later given
-permanent web names, a later version can adopt them as a default, and
-nothing anyone has tagged changes, because tags hold short ids. The only
-URIs in the file are the crosswalk links, in each crosswalk's `uri` field,
-and a test fails on a URI anywhere else.
+The vocabulary has no permanent web address yet: no hosting path, no
+domain. A concept is given a longer name only when someone exports it with
+`kl_export_skos()`. From version 0.3.0 that export defaults to a
+placeholder, `urn:oversight-vocab:core:`, so `ft:fraud-misappropriation`
+is written as `urn:oversight-vocab:core:ft:fraud-misappropriation`.
+**Placeholder identifiers name nothing on the web and must not be cited.**
+If the vocabulary is given a permanent address, a later version can adopt
+it as the default, and nothing anyone has tagged changes, because tags
+hold short ids.
+
+That namespace is for the shipped vocabulary only. An office's own terms,
+its own schemes and its projects are exported under `local_base`, the
+office's own namespace, which has no default. The export is refused when
+the two namespaces are the same address or one sits inside the other. The only URIs in the shipped file are the crosswalk links, in each
+crosswalk's `uri` field, and a test fails on a URI anywhere else.
 
 ## License
 

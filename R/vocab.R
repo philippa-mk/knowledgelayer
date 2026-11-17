@@ -25,9 +25,12 @@ read_local_vocab <- function(path) {
 
 # One concept as a list, whichever layer it came from.
 all_concepts <- function(path) {
-  shipped <- lapply(shipped_vocab()$concepts, function(k) c(k, source = "shipped"))
+  # Where a concept came from is decided here, by which file it was read
+  # from, and overwrites anything the file says about itself.
+  mark <- function(k, from) { k$source <- from; k }
+  shipped <- lapply(shipped_vocab()$concepts, mark, from = "shipped")
   local <- if (dir.exists(file.path(path, "knowledge"))) read_local_vocab(path)$concepts else list()
-  local <- lapply(local, function(k) c(k, source = "local"))
+  local <- lapply(local, mark, from = "local")
   # Narrower is derived, so a local area placed under a shipped cluster shows
   # up under it without the shipped set being edited.
   all <- c(shipped, local)
@@ -503,24 +506,117 @@ ttl_string <- function(x) {
 
 ttl_plain <- function(x) sub("@en$", "", ttl_string(x))
 
+# The core vocabulary has no permanent web address yet. Until one is
+# registered, shipped concepts are exported under this placeholder, which
+# names nothing on the web and must not be cited. If a permanent base is
+# registered, it replaces this one line.
+core_placeholder_base <- "urn:oversight-vocab:core:"
+
+# A namespace is a web address ending in / or #, or a urn: ending in a colon.
+# Characters that may not appear inside an identifier in Turtle (spaces,
+# control characters, < > " { } | ^ ` and backslash) are refused, so that a
+# mistyped address cannot produce a file other tools reject. A urn: is plain
+# ASCII, and its namespace name begins and ends with a letter or digit.
+valid_base <- function(x) {
+  is.character(x) && length(x) == 1 && !is.na(x) &&
+    (grepl(paste0("^[Hh][Tt][Tt][Pp][Ss]?://[A-Za-z0-9\\[]",
+                  "[^[:space:][:cntrl:]\u00a0\u200b\u200c\u200d\ufeff<>\"{}|^`\\\\]*[/#]$"), x) ||
+       grepl(paste0("^urn:[A-Za-z0-9][A-Za-z0-9-]{0,30}[A-Za-z0-9]:",
+                    "([A-Za-z0-9()+,.:=@;$_!*'%/?#-]*:)?$"), x))
+}
+
+# Two addresses are compared by what they point at, not letter for letter:
+# http and https, capital letters in a host name or a urn: namespace name,
+# and a closing / or # make no difference to where a name lives.
+base_key <- function(x) {
+  if (startsWith(x, "urn:")) {
+    parts <- strsplit(sub(":$", "", x), ":", fixed = TRUE)[[1]]
+    parts[2] <- tolower(parts[2])
+    return(paste(parts, collapse = ":"))
+  }
+  x <- sub("[/#]$", "", sub("^[Hh][Tt][Tt][Pp][Ss]?://", "", x))
+  host <- sub("[/?#].*$", "", x)
+  paste0(tolower(host), substring(x, nchar(host) + 1))
+}
+
+# TRUE when one address is the other, or sits inside it.
+bases_overlap <- function(a, b) {
+  if (startsWith(a, "urn:") != startsWith(b, "urn:")) return(FALSE)
+  ka <- base_key(a); kb <- base_key(b)
+  # The same place, whatever closes it (/ or #), is the same place.
+  if (identical(ka, kb)) return(TRUE)
+  # One is inside the other only if it continues from the other's own
+  # closing character: .../vocab/ holds .../vocab/core/, but not
+  # .../vocab:local/ or a port number after the host.
+  fa <- paste0(ka, substring(a, nchar(a))); fb <- paste0(kb, substring(b, nchar(b)))
+  startsWith(fb, fa) || startsWith(fa, fb)
+}
+
+# Any urn: in the placeholder's own namespace name is a placeholder too,
+# however it is capitalized and whatever follows.
+in_placeholder_family <- function(x) {
+  startsWith(x, "urn:") &&
+    identical(strsplit(base_key(x), ":", fixed = TRUE)[[1]][2],
+              strsplit(core_placeholder_base, ":", fixed = TRUE)[[1]][2])
+}
+
+# A short id becomes path segments under a web address (ft:noncompliance ->
+# <base>ft/noncompliance). A urn: takes no path, so there the parts are
+# joined with a colon.
 ttl_iri <- function(base, id) {
   parts <- strsplit(id, ":", fixed = TRUE)[[1]]
+  sep <- if (startsWith(base, "urn:")) ":" else "/"
   paste0("<", base, paste(vapply(parts, utils::URLencode, character(1), reserved = TRUE),
-                          collapse = "/"), ">")
+                          collapse = sep), ">")
 }
 
 #' Export the vocabulary as SKOS (Turtle)
 #'
-#' Writes the shipped vocabulary and the office's local terms as a SKOS
-#' concept scheme in Turtle, for loading into any linked-data tool.
+#' Writes the shipped vocabulary and the office's local terms as SKOS
+#' concept schemes in Turtle, for loading into any linked-data tool.
 #' Optionally, projects are included as resources with `dct:subject`
 #' pointing at the concepts they are tagged with.
 #'
-#' The package bakes in no web address for its concepts: the short ids are
-#' the stable identifiers. So `base` is required and has no default:
-#' whoever exports chooses the namespace, e.g.
-#' `"https://data.example.org/vocab/"`. A concept `ft:noncompliance` becomes
-#' `<base>ft/noncompliance`.
+#' There are two namespaces, because there are two owners.
+#'
+#' `base` is for the shipped vocabulary only: its concepts and its schemes.
+#' A concept `ft:noncompliance` becomes `<base>ft/noncompliance`, and the
+#' findings typology itself becomes `<base>findings_typology`. The shipped
+#' vocabulary has no permanent web address yet, so `base` defaults to a
+#' placeholder, `urn:oversight-vocab:core:`, under which the same concept is
+#' `urn:oversight-vocab:core:ft:noncompliance`. \strong{Placeholder
+#' identifiers name nothing on the web and must not be cited}: the file says
+#' so in its first lines and in a note on each shared scheme, and a message
+#' says so on export. The short ids remain the stable identifiers, and tags
+#' store only those, so nothing tagged changes if a permanent base later
+#' replaces the placeholder.
+#'
+#' `local_base` is for everything that is the office's own: terms added
+#' with [kl_vocab_extend()] or [kl_vocab_import()], schemes the office
+#' created, and exported projects. It is required whenever the export
+#' includes any of those, and it has no default, because only the office
+#' can say where its own names live. Nothing has to exist at that address,
+#' and the package never contacts it: it is a prefix that makes the office's
+#' names unique. Use an address under a domain the office controls, so that
+#' nobody else's names can collide with them.
+#'
+#' The export is refused when `local_base` and `base` are the same address
+#' or one sits inside the other, compared without regard to `http` or
+#' `https`, capital letters in the host name, or a closing `/` or `#`. A
+#' `local_base` in the placeholder's own `urn:` namespace is refused too.
+#' Other spellings of one address (a port number, encoded characters) are
+#' not detected.
+#'
+#' A shared concept lists the office's terms placed beneath it
+#' (`skos:narrower`), so the hierarchy can be followed from the top. Those
+#' links point at the office's names; the shared concept's own name does
+#' not change. In the same way, an office's term placed in a shared scheme,
+#' such as its own program area, is a member of that scheme
+#' (`skos:inScheme`) while keeping its name under the office's address.
+#'
+#' Each shared scheme carries a `dct:source` line saying which version of
+#' this package wrote it, and that the vocabulary is an independent
+#' open-source project, not an official standard.
 #'
 #' A crosswalk to an exact item, principle or section is written as a SKOS
 #' mapping (`skos:closeMatch` and so on). A crosswalk to a whole standard or
@@ -528,55 +624,148 @@ ttl_iri <- function(base, id) {
 #' match would claim more precision than it has.
 #'
 #' @param file Where to write the `.ttl` file.
-#' @param base The namespace for concept IRIs: an `http` or `https` address
-#'   ending in `/` or `#`. Required.
+#' @param base The namespace for the shipped concepts and schemes: an `http`
+#'   or `https` address ending in `/` or `#`, or a `urn:` ending in `:`.
+#'   Defaults to the placeholder `urn:oversight-vocab:core:`.
+#' @param local_base The office's own namespace, in the same form, for local
+#'   terms, local schemes and projects. Required when the export includes
+#'   any; no default.
 #' @param projects Also export registered projects and their tags.
 #' @param path Folder holding the layer.
 #' @return The file path, invisibly.
 #' @export
-kl_export_skos <- function(file, base, projects = FALSE, path = kl_path()) {
-  if (missing(base) || !is.character(base) || length(base) != 1 || is.na(base) ||
-      !grepl("^https?://[^[:space:]<>\"]+[/#]$", base)) {
-    stop("kl_export_skos() needs `base`, the web namespace for the concepts, such as ",
-         "\"https://data.example.org/vocab/\" (ending in / or #). The package has no default: ",
-         "the short ids are the stable identifiers, and whoever exports chooses the namespace.",
+kl_export_skos <- function(file, base = NULL, local_base = NULL, projects = FALSE,
+                           path = kl_path()) {
+  if (is.logical(local_base) || !is.logical(projects)) {
+    stop("From version 0.3.0 `local_base` comes before `projects`. Name the arguments: ",
+         "kl_export_skos(file, local_base = \"https://your.domain/vocab/\", projects = TRUE).",
          call. = FALSE)
   }
+  if (is.null(base)) base <- core_placeholder_base
+  if (!valid_base(base)) {
+    stop("`base` is not a namespace kl_export_skos() can use. Give a web address ending in / ",
+         "or #, such as \"https://data.example.org/vocab/\", or a urn: ending in a colon. ",
+         "Leave it out to use the placeholder \"", core_placeholder_base, "\".", call. = FALSE)
+  }
+  ks <- all_concepts(path)
+  pr <- if (projects) kl_projects(path) else NULL
+  shipped_ids <- vapply(shipped_vocab()$concepts, function(k) k$id, character(1))
+  n_local <- sum(vapply(ks, function(k) !(k$id %in% shipped_ids), logical(1)))
+  n_projects <- if (projects) nrow(pr) else 0L
+  if (n_local + n_projects > 0) {
+    what <- paste(c(if (n_local) paste(n_local, "local term(s)"),
+                    if (n_projects) paste(n_projects, "project(s)")), collapse = " and ")
+    if (is.null(local_base)) {
+      stop("This export includes ", what, ", which are your office's own. Give `local_base`, ",
+           "your office's namespace for them, such as \"https://data.example.org/vocab/\". ",
+           "It has no default: `base` is for the shipped vocabulary only. If the address ",
+           "you pass as `base` is your office's own, as in version 0.2.0, pass it as ",
+           "`local_base` and leave `base` out. NEWS says what changes in the file.",
+           call. = FALSE)
+    }
+  }
+  if (!is.null(local_base)) {
+    if (!valid_base(local_base)) {
+      stop("`local_base` is not a namespace kl_export_skos() can use. Give a web address ",
+           "ending in / or #, or a urn: ending in a colon.", call. = FALSE)
+    }
+    if (in_placeholder_family(local_base)) {
+      stop("`local_base` may not be in the placeholder's namespace (",
+           core_placeholder_base, "). Give an address under a domain your office controls.",
+           call. = FALSE)
+    }
+    if (bases_overlap(base, local_base)) {
+      stop("`local_base` and `base` may not be the same address, and neither may sit inside ",
+           "the other. `base` is the shipped vocabulary's namespace; your office's own terms ",
+           "and projects need their own. If the address you pass as `base` is your office's ",
+           "own, as in version 0.2.0, pass it as `local_base` and leave `base` out.",
+           call. = FALSE)
+    }
+  }
+  # The shipped set is never redefined. kl_vocab_extend() refuses it; a file
+  # edited by hand could still try, and would be written under the shared name.
+  redefined <- vapply(ks, function(k) identical(k$source, "local") && k$id %in% shipped_ids,
+                      logical(1))
+  if (any(redefined)) {
+    stop("The local vocabulary redefines shipped concept(s): ",
+         paste(vapply(ks[redefined], function(k) k$id, character(1)), collapse = ", "),
+         ". The shipped set is never edited. Give your term its own id in ",
+         "knowledge/vocabulary.json; kl_vocab_check() shows the clash.", call. = FALSE)
+  }
+  # Two projects, or a term and a project, may not end up with one exported name.
+  if (n_projects > 0) {
+    pnames <- vapply(pr$id, function(id) ttl_iri("x:", paste0("project:", id)), character(1))
+    if (anyDuplicated(pnames)) {
+      stop("These projects would get the same exported name: ",
+           paste(pr$id[pnames %in% pnames[duplicated(pnames)]], collapse = ", "),
+           ". Rename one, or export without `projects = TRUE`.", call. = FALSE)
+    }
+    clash <- intersect(paste0("project:", pr$id), vapply(ks, function(k) k$id, character(1)))
+    if (length(clash)) {
+      stop("These local terms would get the same exported name as a project: ",
+           paste(clash, collapse = ", "), ". Rename the term (any prefix but `project:`), ",
+           "or export without `projects = TRUE`.", call. = FALSE)
+    }
+  }
+  # Each name goes under the namespace of whoever owns it.
+  iri <- function(id) ttl_iri(if (id %in% shipped_ids) base else local_base, id)
+  scheme_iri <- function(s) {
+    paste0("<", if (s %in% shipped_schemes) base else local_base,
+           utils::URLencode(s, reserved = TRUE), ">")
+  }
+  project_iri <- function(id) ttl_iri(local_base, paste0("project:", id))
+  placeholder <- in_placeholder_family(base)
+  shipped_schemes <- names(shipped_vocab()$schemes)
+  source_line <- paste0("knowledgelayer R package ",
+                        as.character(utils::packageVersion("knowledgelayer")),
+                        ", an independent open-source project; not an official standard")
   ks <- all_concepts(path)
   schemes <- unique(vapply(ks, function(k) k$scheme, character(1)))
   stext <- shipped_vocab()$schemes
-  out <- c("@prefix skos: <http://www.w3.org/2004/02/skos/core#> .",
+  out <- c(if (placeholder) c(
+             paste0("# PLACEHOLDER IDENTIFIERS. Names beginning ", base),
+             "# are stand-ins: the vocabulary has no permanent web address. They name",
+             "# nothing on the web and may be replaced. Do not cite them, and do not",
+             "# publish this file as a reference. The short ids (skos:notation) are stable.",
+             ""),
+           "@prefix skos: <http://www.w3.org/2004/02/skos/core#> .",
            "@prefix dct: <http://purl.org/dc/terms/> .",
            "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .", "")
   for (s in schemes) {
-    out <- c(out, paste0(ttl_iri(base, paste0("scheme:", s)), " a skos:ConceptScheme ;"),
-             paste0("  skos:prefLabel ", ttl_string(stext[[s]]$label %||% s), " ."), "")
+    sp <- paste0("  skos:prefLabel ", ttl_string(stext[[s]]$label %||% s))
+    if (s %in% shipped_schemes) {
+      # Said in the data, not only in a comment: comments are dropped on loading.
+      sp <- c(sp, paste0("  dct:source ", ttl_string(source_line)),
+              if (placeholder) paste0("  skos:editorialNote ", ttl_string(paste0(
+                "Placeholder identifier. It names nothing on the web. Do not cite it."))))
+    }
+    out <- c(out, paste0(scheme_iri(s), " a skos:ConceptScheme ;"),
+             paste0(sp, c(rep(" ;", length(sp) - 1), " .")), "")
   }
   rel_map <- c(exactMatch = "skos:exactMatch", closeMatch = "skos:closeMatch",
                relatedMatch = "skos:relatedMatch", broadMatch = "skos:broadMatch",
                narrowMatch = "skos:narrowMatch")
   for (k in ks) {
-    p <- c(paste0("  skos:inScheme ", ttl_iri(base, paste0("scheme:", k$scheme))),
+    p <- c(paste0("  skos:inScheme ", scheme_iri(k$scheme)),
            paste0("  skos:notation ", ttl_plain(k$id)),
            paste0("  skos:prefLabel ", ttl_string(k$prefLabel)))
     for (a in unlist(k$altLabels)) p <- c(p, paste0("  skos:altLabel ", ttl_string(a)))
     if (nzchar(k$scopeNote %||% "")) p <- c(p, paste0("  skos:scopeNote ", ttl_string(k$scopeNote)))
     if (!length(unlist(k$broader))) {
-      p <- c(p, paste0("  skos:topConceptOf ", ttl_iri(base, paste0("scheme:", k$scheme))))
+      p <- c(p, paste0("  skos:topConceptOf ", scheme_iri(k$scheme)))
     }
     for (rel in c("broader", "narrower", "related")) {
-      for (x in unlist(k[[rel]])) p <- c(p, paste0("  skos:", rel, " ", ttl_iri(base, x)))
+      for (x in unlist(k[[rel]])) p <- c(p, paste0("  skos:", rel, " ", iri(x)))
     }
     for (m in k$mappings %||% list()) {
       pred <- if (m$precision %in% exact_precisions && m$type %in% names(rel_map))
         rel_map[[m$type]] else "rdfs:seeAlso"
       p <- c(p, paste0("  ", pred, " <", m$uri, ">"))
     }
-    out <- c(out, paste0(ttl_iri(base, k$id), " a skos:Concept ;"),
+    out <- c(out, paste0(iri(k$id), " a skos:Concept ;"),
              paste0(p, c(rep(" ;", length(p) - 1), " .")), "")
   }
   if (projects) {
-    pr <- kl_projects(path)
     tg <- kl_tags("project", path = path)
     for (i in seq_len(nrow(pr))) {
       subj <- unique(c(tg$concept[tg$id == pr$id[i]],
@@ -584,12 +773,16 @@ kl_export_skos <- function(file, base, projects = FALSE, path = kl_path()) {
       subj <- subj[nzchar(subj)]
       p <- c(paste0("  dct:identifier ", ttl_plain(pr$id[i])),
              paste0("  dct:title ", ttl_string(pr$title[i])),
-             if (length(subj)) paste0("  dct:subject ", vapply(subj, ttl_iri, character(1),
-                                                              base = base, USE.NAMES = FALSE)))
-      out <- c(out, paste0(ttl_iri(base, paste0("project:", pr$id[i])), " a dct:BibliographicResource ;"),
+             if (length(subj)) paste0("  dct:subject ", vapply(subj, iri, character(1),
+                                                              USE.NAMES = FALSE)))
+      out <- c(out, paste0(project_iri(pr$id[i]), " a dct:BibliographicResource ;"),
                paste0(p, c(rep(" ;", length(p) - 1), " .")), "")
     }
   }
   write_utf8(out, ensure_dir(file))
+  if (placeholder) {
+    message("Exported with placeholder identifiers (", base, "...). They name ",
+            "nothing on the web and must not be cited; the short ids are the stable identifiers.")
+  }
   invisible(file)
 }

@@ -1,4 +1,6 @@
-# Mutation log, knowledgelayer 0.2.0
+# Mutation log, knowledgelayer 0.2.0 and 0.3.0
+
+The runs for 0.2.0 come first, as they were recorded. The run for 0.3.0 is the last section.
 
 Excluded from the package build (`.Rbuildignore`). Each new safeguard was
 broken on purpose, one at a time, and the test file that guards it was run
@@ -25,7 +27,7 @@ that its restoration could be proved by search.
 | M10 | Precision labeling: `scheme` is never shown as exact | `R/vocab.R` | `scheme` added to the exact precisions | test-vocab.R | 4 | yes |
 | M11 | Import validation: every `broader` must resolve | `R/vocab.R` | the dangling-id check is skipped | test-vocab.R | 3 | yes |
 | M12 | Import validation: a program area needs a `broader` | `R/vocab.R` | the check is skipped | test-vocab.R | 1 | yes |
-| M13 | Export: `base` is required, with no default | `R/vocab.R` | `base` given a default, check bypassed | test-vocab.R | 2 | yes |
+| M13 (retired in 0.3.0, see the last section) | Export: `base` is required, with no default | `R/vocab.R` | `base` given a default, check bypassed | test-vocab.R | 2 | yes |
 | M14 | No URI: local ids must be short ids | `R/vocab.R` | the id pattern accepts anything | test-vocab.R | 1 | yes |
 | M15 | No URI in the shipped vocabulary outside crosswalks | `inst/extdata/vocabulary.json` | a URI planted in a definition | test-leak.R | 1 | yes |
 | M16 | No URI in tags | `R/vocab.R` | `kl_tag()` stores terms without resolving | test-leak.R | 3 | yes |
@@ -119,3 +121,88 @@ after; it was not changed by this run.
 
 All restored: the scanner self-test 0 failures, the maintainer-side scan 0
 problems, `git status` clean, and the same `grep -r "MUTANT"` search exits 1.
+
+## Run for 0.3.0, 2026-11-11: exported identifiers
+
+On the 0.3.0 working branch, from `9e6f407` (0.2.0), R 4.6.2 (macOS). The
+export tests in `test-vocab.R` (eight tests; 110 checks in the second run,
+139 in the third) were run against each break. After each, `R/vocab.R` was rewritten from the original text and
+its SHA-256 compared with the original's. Ids are `U` for this run, because
+`M17` to `M23` are taken above.
+
+M13 above no longer describes a safeguard: from 0.3.0 `base` has a default,
+the placeholder, by the author's ruling of 2026-11-10. What replaces it is
+U1, U3 and U14 (the placeholder is marked and neutral) and U8.
+
+This is the second run. The first, earlier the same day, covered U1 to U9
+against four tests and 51 checks, and all nine were caught. An independent
+review then broke three behaviors that no test exercised (the header when
+the placeholder is passed by hand, percent-encoding, and the `urn:` rule),
+and found that an office address containing the shared one was accepted.
+The fixes and their tests are what U10 to U23 break. The first run's
+counts are superseded by the table below.
+
+| Id | Safeguard | File broken | The break | Caught by | Result | Restored |
+|---|---|---|---|---|---|---|
+| U1 | A placeholder export carries a do-not-cite header | `R/vocab.R` | the header is never written | test-vocab.R | 8 failures | yes |
+| U2 | Under a `urn:` base, a short id is joined with colons | `R/vocab.R` | always joined with `/` | test-vocab.R | 6 failures | yes |
+| U3 | The placeholder is exactly the neutral string | `R/vocab.R` | the placeholder renamed | test-vocab.R | 25 failures | yes |
+| U4 | Local terms and projects need `local_base` | `R/vocab.R` | the requirement is skipped | test-vocab.R | 1 error | yes |
+| U5 | A local name is never minted under `base` | `R/vocab.R` | every concept written under `base` | test-vocab.R | 3 failures, 1 error | yes |
+| U6 | The two addresses may not overlap | `R/vocab.R` | the refusal is removed | test-vocab.R | 9 failures | yes |
+| U7 | A scheme is `<base><scheme>` | `R/vocab.R` | the 0.2.0 form, `<base>scheme/<scheme>` | test-vocab.R | 13 failures | yes |
+| U8 | An unusable `base` is refused | `R/vocab.R` | the check is skipped | test-vocab.R | 17 failures, 1 error | yes |
+| U9 | An office's own scheme goes under `local_base` | `R/vocab.R` | every scheme written under `base` | test-vocab.R | 6 failures | yes |
+| U10 | Overlap is refused in both directions | `R/vocab.R` | only `local_base` inside `base` is checked | test-vocab.R | 3 failures (third run) | yes |
+| U11 | Capital letters in a host name make no difference | `R/vocab.R` | hosts compared as typed | test-vocab.R | 2 failures (third run) | yes |
+| U12 | `http` and `https` are one place | `R/vocab.R` | the scheme is kept in the comparison | test-vocab.R | 3 failures (third run) | yes |
+| U13 | A closing `/` or `#` makes no difference | `R/vocab.R` | the two addresses compared as typed | test-vocab.R | 1 failure (third run) | yes |
+| U14 | Any base in the placeholder's namespace is marked | `R/vocab.R` | only the exact default string is marked | test-vocab.R | 8 failures | yes |
+| U15 | `local_base` may not be in the placeholder's namespace | `R/vocab.R` | the refusal is removed | test-vocab.R | 1 error | yes |
+| U16 | Characters the file format forbids are refused: braces, bar, caret, backtick, backslash, control characters | `R/vocab.R` | those characters allowed again | test-vocab.R | 7 failures (third run) | yes |
+| U17 | The `urn:` rule is strict | `R/vocab.R` | any `urn:` ending in a colon accepted | test-vocab.R | 7 failures | yes |
+| U18 | A hand-edited redefinition of a shipped concept stops the export | `R/vocab.R` | the stop is removed | test-vocab.R | 3 failures | yes |
+| U19 | A term and a project may not share an exported name | `R/vocab.R` | the stop is removed | test-vocab.R | 2 failures | yes |
+| U20 | The do-not-cite note is in the data, on each shared scheme | `R/vocab.R` | the note is never written | test-vocab.R | 3 failures | yes |
+| U21 | Each shared scheme says what wrote it | `R/vocab.R` | the source line is never written | test-vocab.R | 1 failure | yes |
+| U22 | Awkward characters in an id are percent-encoded | `R/vocab.R` | ids written as typed | test-vocab.R | 2 failures | yes |
+| U23 | The first error says how to upgrade a 0.2.0 call | `R/vocab.R` | the sentence is removed | test-vocab.R | 1 error | yes |
+| U24 | One `urn:` inside another is nesting | `R/vocab.R` | nesting checked for web addresses only | test-vocab.R | 2 failures | yes |
+| U25 | Spaces and `< > "` in a web address are refused | `R/vocab.R` | those characters allowed | test-vocab.R | 6 failures | yes |
+| U26 | The second error also says how to upgrade a 0.2.0 call | `R/vocab.R` | the sentence is removed | test-vocab.R | 1 error | yes |
+| U27 | A local file cannot mark its own term as shipped | `R/vocab.R` | the file's own `source` field is trusted | test-vocab.R | 3 failures | yes |
+| U28 | Two projects may not share an exported name | `R/vocab.R` | the stop is removed | test-vocab.R | 2 failures | yes |
+| U29 | A positional 0.2.0 call is told what changed | `R/vocab.R` | the check is removed | test-vocab.R | 1 error | yes |
+| U30 | A web address needs a host | `R/vocab.R` | the host character is not required | test-vocab.R | 3 failures | yes |
+| U31 | A scheme typed in capitals is accepted | `R/vocab.R` | lower-case `http` only | test-vocab.R | 1 error | yes |
+| U32 | Different places that only look alike are accepted | `R/vocab.R` | nesting judged without the closing character | test-vocab.R | 2 failures, 1 error | yes |
+
+Before the first break and after the last, second run: 0 failures, 0 errors,
+110 passed.
+
+A third run followed a recheck by a fresh reviewer, who broke three more
+behaviors that no test exercised (U24 to U26 above) and found the items
+that U27 to U32 guard. By then the export tests were eight tests and 139
+checks. The third run made U24 to U32, and made U10 to U13 and U16 again
+because the code they break had changed; those five rows carry the third
+run's counts. U1 to U9, U14, U15 and U17 to U23 carry the second run's
+counts (110 checks) and were not made again. Before the first break and
+after the last, third run: 0 failures, 0 errors, 139 passed. Each break in
+the third run was first confirmed to be valid R.
+U20's first attempt did not count: the break itself was not valid R, so the
+package failed to load and no test ran. It was made again as valid code,
+and that is the result recorded. The marker search above, run with the
+system search tool, exits 1.
+
+One more, for the review page. A real screen-reader pass (VoiceOver with
+Safari, 2026-11-12) found that each verdict's long meaning was spoken in
+place of its word, because the meaning sat in a `title` on the label. The
+title was removed and the meaning made the control's description.
+
+| Id | Safeguard | File broken | The break | Caught by | Result | Restored |
+|---|---|---|---|---|---|---|
+| U33 | A verdict's label carries no `title` | `inst/review/review-page.html` | the `title` put back | test-knowledgelayer.R | 1 failure | yes |
+
+That test reads the page's source. What a screen reader actually says is
+checked separately, by the VoiceOver run, and is not something this log
+can vouch for.

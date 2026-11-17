@@ -362,6 +362,23 @@ test_that("the review page discloses what it records and offers to clear its dra
   expect_match(html, "store.clear()", fixed = TRUE)
 })
 
+test_that("a verdict's own word is its control's name, and its meaning a description", {
+  # Found with a real screen reader on 2026-11-12: a title on each verdict's
+  # label was spoken in place of the word (TAKE), so the choices could not be
+  # told apart by name. The word is the name; the meaning is read from the key.
+  page <- tempfile(fileext = ".html")
+  kl_review_page(findings5(), page, "qa-test")
+  shipped <- system.file("runbook", "sample-review-page.html", package = "knowledgelayer")
+  for (f in c(page, shipped)) {
+    html <- paste(readLines(f, encoding = "UTF-8", warn = FALSE), collapse = "\n")
+    expect_false(grepl("title: KL.verdicts", html, fixed = TRUE), info = f)
+    expect_false(grepl("<label[^>]*title=", html), info = f)
+    expect_match(html, "\"aria-describedby\": \"vk-\" + v", fixed = TRUE, info = f)
+    expect_match(html, "el(\"dd\", { id: \"vk-\" + v }, KL.verdicts[v])", fixed = TRUE, info = f)
+    expect_match(html, "el(\"legend\", {}, \"Verdict for \" + f.id)", fixed = TRUE, info = f)
+  }
+})
+
 test_that("public examples carry no local references", {
   pkg <- system.file(package = "knowledgelayer")
   files <- c(list.files(file.path(pkg, "runbook"), full.names = TRUE),

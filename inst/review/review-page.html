@@ -176,7 +176,7 @@ const KL = /*__KL_DATA__*/null;
   const intro = document.getElementById("intro");
   if (KL.intro) { intro.textContent = KL.intro; intro.hidden = false; }
   const key = document.getElementById("key");
-  for (const v in KL.verdicts) key.append(el("dt", {}, v), el("dd", {}, KL.verdicts[v]));
+  for (const v in KL.verdicts) key.append(el("dt", {}, v), el("dd", { id: "vk-" + v }, KL.verdicts[v]));
 
   const list = document.getElementById("findings");
   KL.findings.forEach((f, idx) => {
@@ -215,8 +215,12 @@ const KL = /*__KL_DATA__*/null;
     const choices = el("div", { class: "choices" });
     Object.keys(KL.verdicts).forEach(v => {
       const id = "v-" + idx + "-" + v;
-      const lab = el("label", { for: id, title: KL.verdicts[v] });
-      const inp = el("input", { type: "radio", name: "v-" + idx, id: id, value: v });
+      // The verdict's own word is the control's name. Its meaning is the
+      // description, read from the key above: a title on the label was spoken
+      // by VoiceOver in place of the word (found 2026-11-12).
+      const lab = el("label", { for: id });
+      const inp = el("input", { type: "radio", name: "v-" + idx, id: id, value: v,
+                                "aria-describedby": "vk-" + v });
       if (v === s.verdict) inp.checked = true;
       inp.addEventListener("change", () => {
         s.verdict = v; s.touched = true;

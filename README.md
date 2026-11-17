@@ -9,12 +9,26 @@ how they connect, who could run each one if its author were out, and how
 each review decision was made. Everything is kept in plain text files beside
 the code: no server, no database, and no version control needed yet.
 
-**New in 0.2.0: a shared oversight vocabulary.** Projects, findings and
+**A shared oversight vocabulary.** Projects, findings and
 decisions can be tagged with concepts from a shared vocabulary of oversight
 terms, so work described in different words ("vendor payments extract",
 "contracting review") is found together. An office adds its own program
 areas and agencies in a local layer. Where the vocabulary came from, and what
 was removed from it, is in [VOCABULARY.md](VOCABULARY.md).
+
+## What changed, release by release
+
+The larger changes are listed here; [NEWS.md](NEWS.md) has the detail.
+
+- **0.3.0: exporting the vocabulary changed, and a script that exports may
+  stop until it is updated.** `kl_export_skos()` now needs `local_base`, an
+  address of your office's own, for your office's terms and projects. The
+  shared concepts are exported under a placeholder marked "do not cite",
+  because the vocabulary has no permanent web address. Every exported file
+  changes. Nothing else in the package is affected, and nothing you have
+  tagged changes. NEWS.md gives the two ways to upgrade.
+- **0.2.0: a shared oversight vocabulary.** Tagging, synonyms, an office's
+  own terms, and export for linked-data tools.
 
 ## The materials
 
@@ -47,12 +61,12 @@ The source is public at <https://github.com/philippa-mk/knowledgelayer>, so it
 can be read in full before anything is downloaded. Three ways to install,
 none needing anything beyond R:
 
-1. **From the release file.** Download `knowledgelayer_0.2.0.tar.gz` from the
+1. **From the release file.** Download `knowledgelayer_0.3.0.tar.gz` from the
    repository's Releases page, check it against the SHA-256 checksum published
    beside it, then in R:
 
    ```r
-   install.packages("knowledgelayer_0.2.0.tar.gz", repos = NULL, type = "source")
+   install.packages("knowledgelayer_0.3.0.tar.gz", repos = NULL, type = "source")
    ```
 
    Give the full path to the file if it isn't in your working directory.
@@ -96,7 +110,10 @@ that affects the test run only, not what you install.)
   and `utils`. Optional: `openssl`, `targets`. See "Packages you'll need".
 - **Network:** none. No function contacts the internet. The HTML review page
   and runbook are self-contained files that load nothing external and send
-  nothing anywhere.
+  nothing anywhere. The `urn:oversight-vocab:core:` names in an exported
+  vocabulary file, and the web address an office gives as `local_base`, are
+  labels, not addresses: nothing is looked up, by the package or by opening
+  the file.
 - **Compiled code:** none. Pure R. On R 4.1 under Windows, its dependency
   `jsonlite` needs either the built copy from CRAN's archive host or
   Rtools40 (see Install).
@@ -127,6 +144,7 @@ that affects the test run only, not what you install.)
 | LG Inform Plus | A data, standards and benchmarking service run for English councils by the UK's Local Government Association. |
 | esd standards | The shared lists (of services, functions, area types) behind LG Inform Plus, published under the UK's Open Government Licence. |
 | Stub | A capability that has been started but does not yet work in full. |
+| Namespace | The prefix every exported name starts with, such as `https://data.example.org/vocab/`. It makes names unique. Nothing has to exist at that address. |
 | Controlled vocabulary | An agreed list of terms, each with one preferred name and its synonyms, so that everyone tags the same thing the same way. |
 | SKOS | A web standard for publishing such vocabularies: concepts, their labels, and broader, narrower and related links. |
 | Short id | A concept's identifier, such as `ft:noncompliance`. Tags store it. It never changes, and it is not a web address. |

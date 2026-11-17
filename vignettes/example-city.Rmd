@@ -148,11 +148,27 @@ general citation for a precise one.
 ## Exporting as SKOS
 
 To load the vocabulary into a linked-data tool, export it as Turtle.
-The package does not choose a web address for the concepts: you supply
-`base`, and there is no default.
+Two kinds of name go into the file, and they have two owners.
+
+The shipped concepts belong to the shared vocabulary. It has no permanent
+web address yet, so they are written under a placeholder,
+`urn:oversight-vocab:core:`. Placeholder names point at nothing on the web
+and must not be cited; the file says so in its first lines.
+
+Example City's own names are different: snow removal, the Department of
+Streets, its projects. Only Example City can say where those live, so it
+supplies `local_base`, and there is no default. Nothing has to exist at
+that address, and the package never contacts it: it is a prefix that makes
+Example City's names unique, best taken from a domain the city controls.
+The export is refused if that address is the shared vocabulary's, or if
+either one sits inside the other.
 
 ```{r}
 ttl <- file.path(tempdir(), "example-city.ttl")
-kl_export_skos(ttl, base = "https://data.example.org/vocab/", projects = TRUE, path = root)
+kl_export_skos(ttl, local_base = "https://data.example.org/vocab/", projects = TRUE, path = root)
+cat(readLines(ttl)[1:4], sep = "\n")
 cat(readLines(ttl)[grep("area/snow> a", readLines(ttl)) + 0:4], sep = "\n")
 ```
+
+Example City's snow removal sits under Example City's address, and points
+up at a shared cluster by the shared vocabulary's name.
