@@ -172,6 +172,13 @@ The capability structure is drawn from LG Inform Plus public guidance; the
 esd standards are reusable under the Open Government Licence with
 attribution to the LG Inform Plus programme. No LGA dataset is reproduced.
 
+## Personal capacity
+
+knowledgelayer is an independent project, built on the author's own time,
+without government resources or nonpublic information. The views expressed
+here are the author's own, in a personal capacity, and do not necessarily
+reflect the policy or position of the author's employer.
+
 ## Contact
 
 Philippa Hawker · [philippa.page](https://philippa.page) · hello@philippa.page
